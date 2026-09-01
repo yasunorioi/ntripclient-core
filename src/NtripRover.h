@@ -708,6 +708,8 @@ inline void begin(const Options& opt) {
   loadConfig();
   setLed(0x40, 0, 0);        // red = starting
   setupWiFi();               // blocks until WiFi up (or portal)
+  WiFi.setSleep(false);      // keep the radio awake: reliable web UI + OTA responses
+                             // (modem sleep drops/delays packets -> flaky HTTP/OTA)
   startWebServer();
   g_provDeadline = millis() + 30000;
   lastRtcm = millis();
