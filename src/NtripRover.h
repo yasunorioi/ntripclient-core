@@ -459,16 +459,16 @@ input{width:100%;padding:.4rem;box-sizing:border-box}
 button{margin-top:.8rem;padding:.5rem 1rem}
 #s{background:#f4f4f4;padding:.6rem;border-radius:.4rem;margin:.6rem 0;font-family:monospace;white-space:pre-wrap}
 .r{color:#b00}.g{color:#080}
-#sky{width:100%;max-width:20rem;display:block;margin:0 auto}
-#cnowrap{overflow-x:auto}#cno{height:150px;min-width:100%}
+#sky{max-width:20rem;margin:0 auto}#sky svg{width:100%;display:block}
+#cnowrap{overflow-x:auto}#cno svg{display:block}
 #leg{font-size:.75rem;margin:.2rem 0}#leg b{padding:0 .25rem;border-radius:.2rem;color:#fff}
 .hint{color:#999;font-size:.8rem;text-align:center;padding:.5rem}</style>
 <h1 id=t>NTRIP rover</h1>
 <div id=s>loading…</div>
 <h2>Skyplot</h2>
-<svg id=sky viewBox="0 0 200 200"></svg>
+<div id=sky></div>
 <h2>Signal C/N0 (dB-Hz)</h2>
-<div id=cnowrap><svg id=cno viewBox="0 0 100 150" preserveAspectRatio=xMinYMin></svg></div>
+<div id=cnowrap><div id=cno></div></div>
 <div id=leg></div>
 <h2>NTRIP config</h2>
 <form method=POST action=/save>
@@ -504,31 +504,33 @@ document.getElementById('s').innerHTML=
 '\nUp    '+d.up+' s';
 for(let k of ['host','port','mount','user','pass'])
   {let e=document.querySelector('[name='+k+']');if(e&&!e.dataset.t)e.value=d.cfg[k];}}
-function skyplot(sats){let s='';
+function skyplot(sats){
+let s='<svg viewBox="0 0 200 200" xmlns="http://www.w3.org/2000/svg">';
 for(let el of [0,30,60]){let r=90*(90-el)/90;
-  s+='<circle cx=100 cy=100 r='+r+' fill=none stroke=#ddd/>';}
-s+='<line x1=100 y1=10 x2=100 y2=190 stroke=#eee/><line x1=10 y1=100 x2=190 y2=100 stroke=#eee/>';
-s+='<text x=100 y=8 font-size=9 text-anchor=middle fill=#999>N</text>';
-s+='<text x=195 y=104 font-size=9 fill=#999>E</text>';
-s+='<text x=100 y=200 font-size=9 text-anchor=middle fill=#999>S</text>';
-s+='<text x=1 y=104 font-size=9 fill=#999>W</text>';
+  s+='<circle cx="100" cy="100" r="'+r+'" fill="none" stroke="#ddd"/>';}
+s+='<line x1="100" y1="10" x2="100" y2="190" stroke="#eee"/><line x1="10" y1="100" x2="190" y2="100" stroke="#eee"/>';
+s+='<text x="100" y="8" font-size="9" text-anchor="middle" fill="#999">N</text>';
+s+='<text x="195" y="104" font-size="9" fill="#999">E</text>';
+s+='<text x="100" y="200" font-size="9" text-anchor="middle" fill="#999">S</text>';
+s+='<text x="1" y="104" font-size="9" fill="#999">W</text>';
 for(let t of sats){let r=90*(90-t.el)/90,a=t.az*Math.PI/180;
   let x=100+r*Math.sin(a),y=100-r*Math.cos(a),c=COL[t.sys]||'#888';
-  s+='<circle cx='+x.toFixed(1)+' cy='+y.toFixed(1)+' r=7.5 fill="'+c+'"/>';
-  s+='<text x='+x.toFixed(1)+' y='+(y+2.5).toFixed(1)+' font-size=6 fill=#fff text-anchor=middle>'+t.prn+'</text>';}
-document.getElementById('sky').innerHTML=s;}
+  s+='<circle cx="'+x.toFixed(1)+'" cy="'+y.toFixed(1)+'" r="7.5" fill="'+c+'"/>';
+  s+='<text x="'+x.toFixed(1)+'" y="'+(y+2.5).toFixed(1)+'" font-size="6" fill="#fff" text-anchor="middle">'+t.prn+'</text>';}
+s+='</svg>';document.getElementById('sky').innerHTML=s;}
 function cno(sats){let bs=sats.slice().sort((a,b)=>a.sys==b.sys?a.prn-b.prn:a.sys<b.sys?-1:1);
-let W=Math.max(bs.length*14,100),H=150,base=120,cn=document.getElementById('cno');let b='';
+let W=Math.max(bs.length*14,100),H=150,base=120;
+let b='<svg viewBox="0 0 '+W+' '+H+'" style="height:150px;min-width:'+(W<300?'100%':W+'px')+'" xmlns="http://www.w3.org/2000/svg">';
 for(let v of [20,30,40,50]){let y=base-v/55*base;
-  b+='<line x1=16 y1='+y+' x2='+W+' y2='+y+' stroke=#eee/><text x=0 y='+(y+2)+' font-size=8 fill=#999>'+v+'</text>';}
+  b+='<line x1="16" y1="'+y+'" x2="'+W+'" y2="'+y+'" stroke="#eee"/><text x="0" y="'+(y+2)+'" font-size="8" fill="#999">'+v+'</text>';}
 bs.forEach((t,i)=>{let x=18+i*14,h=t.snr/55*base,y=base-h,c=COL[t.sys]||'#888';
-  b+='<rect x='+x+' y='+y.toFixed(1)+' width=10 height='+Math.max(0,h).toFixed(1)+' fill="'+c+'"/>';
-  b+='<text x='+(x+5)+' y='+(base+10)+' font-size=6 text-anchor=middle fill="'+c+'">'+t.prn+'</text>';
-  if(t.snr)b+='<text x='+(x+5)+' y='+(y-1).toFixed(1)+' font-size=6 text-anchor=middle fill=#444>'+t.snr+'</text>';});
-cn.setAttribute('viewBox','0 0 '+W+' '+H);cn.innerHTML=b;cn.style.minWidth=(W<300?'100%':W+'px');}
+  b+='<rect x="'+x+'" y="'+y.toFixed(1)+'" width="10" height="'+Math.max(0,h).toFixed(1)+'" fill="'+c+'"/>';
+  b+='<text x="'+(x+5)+'" y="'+(base+10)+'" font-size="6" text-anchor="middle" fill="'+c+'">'+t.prn+'</text>';
+  if(t.snr)b+='<text x="'+(x+5)+'" y="'+(y-1).toFixed(1)+'" font-size="6" text-anchor="middle" fill="#444">'+t.snr+'</text>';});
+b+='</svg>';document.getElementById('cno').innerHTML=b;}
 async function sky(){let d=await(await fetch('/sats.json')).json();let sats=d.sats||[];
 if(!sats.length){document.getElementById('sky').innerHTML=
-  '<text x=100 y=100 font-size=9 text-anchor=middle fill=#999>no GSV — enable GGA+GSV on the receiver COM</text>';
+  '<div class=hint>no GSV — enable GGA+GSV on the receiver COM</div>';
   document.getElementById('cno').innerHTML='';document.getElementById('leg').innerHTML='';return;}
 skyplot(sats);cno(sats);
 let sysN={};for(let t of sats)sysN[t.sys]=(sysN[t.sys]||0)+1;
