@@ -38,9 +38,15 @@
 #include <Preferences.h>
 #include <WebServer.h>
 #include <ESPmDNS.h>
+#include <ArduinoOTA.h>
+#include <Update.h>
 #include "NTRIPClient.h"
 
 namespace NtripRover {
+
+// Build stamp — auto-updates every compile, so you can confirm an OTA actually took
+// even when the version string is unchanged.
+static const char* BUILD_STAMP = __DATE__ " " __TIME__;
 
 // ---------- receiver-specific seam ----------
 struct Options {
@@ -53,8 +59,15 @@ struct Options {
   bool        provision = true;      // attempt self-provisioning of a command-capable Rx
   // Identity
   const char* board    = "rover";    // shown in the web UI title
+  const char* version  = "dev";      // firmware version shown in the web UI
   const char* mdnsName = "ntrip-rover";
   const char* apName   = "NTRIP-Client";
+  // OTA (over-the-air firmware update). Needs an OTA-capable partition table on the
+  // sketch (board_build.partitions = min_spiffs.csv). Two paths, both enabled here:
+  //   - ArduinoOTA (espota): pio run -e ota -t upload  (network push, dev)
+  //   - Web /update:        upload a .bin from the browser (field, no cable)
+  bool        enableOTA   = true;
+  const char* otaPassword = "";      // guards ArduinoOTA + web /update (empty = none)
   // NTRIP factory defaults (until the portal/web overwrites them; stored in NVS)
   const char* defHost  = "rtk.toiso.fit";
   int         defPort  = 2101;
@@ -483,11 +496,17 @@ button{margin-top:.8rem;padding:.5rem 1rem}
      them). See the sketch README. -->
 <form method=POST action=/reboot style=display:inline><button>Reboot</button></form>
 <form method=POST action=/wifireset style=display:inline><button>Forget WiFi</button></form>
+<h2>Firmware</h2>
+<div id=fw class=hint></div>
+<form method=POST action=/update enctype=multipart/form-data>
+<input type=file name=f accept=.bin required>
+<button>Update (.bin) → reboot</button></form>
 <script>
 const COL={G:'#2a2',R:'#f90',E:'#c2c',J:'#26f',C:'#d22',I:'#088',S:'#888'};
 const NAME={G:'GPS',R:'GLO',E:'GAL',J:'QZS',C:'BDS',I:'NAV',S:'SBAS'};
 async function u(){let d=await(await fetch('/status.json')).json();
 if(d.board){document.getElementById('t').textContent='NTRIP rover ('+d.board+')';document.title='NTRIP rover '+d.board;}
+{let fw=document.getElementById('fw');if(fw)fw.textContent='Ver '+d.version+'  ·  build '+d.build;}
 document.getElementById('s').innerHTML=
 'WiFi  '+d.wifi.ssid+'  '+d.wifi.ip+'  '+d.wifi.rssi+'dBm\n'+
 'NTRIP '+(d.ntrip.connected?'<span class=g>connected</span>':'<span class=r>down</span>')+
@@ -560,7 +579,7 @@ static void handleStatus() {
     "\"stats\":{\"ntrip_drops\":%lu,\"wifi_drops\":%lu,\"ttff\":%d,\"fix_pct\":%d},"
     "\"cfg\":{\"host\":\"%s\",\"port\":%d,\"mount\":\"%s\",\"user\":\"%s\",\"pass\":\"%s\","
     "\"com2_baud\":%d,\"com2_nmea\":\"%s\"},"
-    "\"prov\":\"%s\",\"up\":%lu}",
+    "\"prov\":\"%s\",\"up\":%lu,\"version\":\"%s\",\"build\":\"%s\"}",
     g_opt.board,
     WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI(),
     cfg.host, cfg.port, cfg.mount, ntrip_c.connected() ? "true" : "false",
@@ -570,7 +589,8 @@ static void handleStatus() {
     g_lat, g_lon, g_utc,
     (unsigned long)g_ntripDrops, (unsigned long)g_wifiDrops, ttff, fixPct,
     cfg.host, cfg.port, cfg.mount, cfg.user, cfg.pass, cfg.com2_baud, cfg.com2_nmea,
-    g_prov==PROV_DONE?"done":g_prov==PROV_GAVEUP?"gaveup":"wait", now / 1000);
+    g_prov==PROV_DONE?"done":g_prov==PROV_GAVEUP?"gaveup":"wait", now / 1000,
+    g_opt.version, BUILD_STAMP);
   server.send(200, "application/json", buf);
 }
 
@@ -617,15 +637,57 @@ static void handleWifiReset() {
   delay(200); WiFi.disconnect(true, true); delay(200); ESP.restart();
 }
 
+// ---------- OTA (ArduinoOTA push + web /update upload) ----------
+static bool otaAuthOK() {
+  if (!g_opt.otaPassword[0]) return true;         // no password set -> open (LAN)
+  return server.authenticate("admin", g_opt.otaPassword);
+}
+
+static void setupOTA() {
+  ArduinoOTA.setHostname(g_opt.mdnsName);          // also brings up mDNS(hostname)
+  if (g_opt.otaPassword[0]) ArduinoOTA.setPassword(g_opt.otaPassword);
+  ArduinoOTA.onStart([]{ Serial.println("ArduinoOTA: start"); });
+  ArduinoOTA.onEnd([]{ Serial.println("ArduinoOTA: done, rebooting"); });
+  ArduinoOTA.onError([](ota_error_t e){ Serial.printf("ArduinoOTA: error %u\n", e); });
+  ArduinoOTA.begin();
+}
+
+// Web firmware upload: POST a .bin to /update (multipart). Streams into the OTA
+// partition via Update, then reboots into it.
+static void handleUpdateDone() {
+  if (!otaAuthOK()) { server.requestAuthentication(); return; }
+  bool ok = !Update.hasError();
+  server.sendHeader("Connection", "close");
+  server.send(200, "text/plain", ok ? "OK — rebooting into new firmware" : "FAILED (see serial)");
+  delay(600); ESP.restart();
+}
+static void handleUpdateUpload() {
+  HTTPUpload& up = server.upload();
+  if (up.status == UPLOAD_FILE_START) {
+    if (!otaAuthOK()) return;                       // done handler will 401
+    Serial.printf("OTA(web): receiving %s\n", up.filename.c_str());
+    if (!Update.begin(UPDATE_SIZE_UNKNOWN)) Update.printError(Serial);
+  } else if (up.status == UPLOAD_FILE_WRITE) {
+    if (Update.write(up.buf, up.currentSize) != up.currentSize) Update.printError(Serial);
+  } else if (up.status == UPLOAD_FILE_END) {
+    if (Update.end(true)) Serial.printf("OTA(web): %u bytes written, OK\n", up.totalSize);
+    else Update.printError(Serial);
+  }
+}
+
 static void startWebServer() {
-  if (MDNS.begin(g_opt.mdnsName)) { MDNS.addService("http", "tcp", 80);
-    Serial.printf("web UI: http://%s.local/  (or http://%s/)\n", g_opt.mdnsName, WiFi.localIP().toString().c_str()); }
+  bool mdnsUp;
+  if (g_opt.enableOTA) { setupOTA(); mdnsUp = true; }   // ArduinoOTA.begin() started mDNS
+  else                 { mdnsUp = MDNS.begin(g_opt.mdnsName); }
+  if (mdnsUp) MDNS.addService("http", "tcp", 80);
+  Serial.printf("web UI: http://%s.local/  (or http://%s/)\n", g_opt.mdnsName, WiFi.localIP().toString().c_str());
   server.on("/", HTTP_GET, handleRoot);
   server.on("/status.json", HTTP_GET, handleStatus);
   server.on("/sats.json", HTTP_GET, handleSats);
   server.on("/save", HTTP_POST, handleSave);
   server.on("/reboot", HTTP_POST, handleReboot);
   server.on("/wifireset", HTTP_POST, handleWifiReset);
+  server.on("/update", HTTP_POST, handleUpdateDone, handleUpdateUpload);
   server.begin();
 }
 
@@ -664,6 +726,7 @@ inline void loop() {
     return;
   }
   wifiDownSince = 0;
+  if (g_opt.enableOTA) ArduinoOTA.handle();
   server.handleClient();
   provisionTick(now);
   bool provResolved = (g_prov != PROV_WAIT);
