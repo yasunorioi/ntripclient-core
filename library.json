@@ -1,0 +1,16 @@
+{
+  "name": "ntripclient-core",
+  "version": "0.1.0",
+  "description": "Receiver-agnostic core for an M5Atom Septentrio NTRIP rover: NMEA (GGA/GSA/GSV) parse, LCD-less web monitor (skyplot + C/N0 bars + session stats), captive-portal WiFi provisioning, and a non-blocking receiver self-provisioning state machine. The sketch supplies only receiver-specific bits (which mosaic COM the Atom is on, board name, NTRIP defaults) via NtripRover::Options.",
+  "keywords": "ntrip, rtk, gnss, septentrio, mosaic, m5atom, skyplot",
+  "repository": { "type": "git", "url": "https://github.com/yasunorioi/ntripclient-core.git" },
+  "frameworks": "arduino",
+  "platforms": "espressif32",
+  "headers": "NtripRover.h",
+  "dependencies": [
+    { "owner": "m5stack", "name": "M5Unified", "version": "^0.2.5" },
+    { "owner": "tzapu", "name": "WiFiManager", "version": "^2.0.17" },
+    { "owner": "fastled", "name": "FastLED", "version": "^3.7.0" },
+    { "name": "NTRIPClient", "version": "https://github.com/yasunorioi/NTRIP-client-for-Arduino.git" }
+  ]
+}
