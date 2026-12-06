@@ -47,10 +47,18 @@ void loop() { NtripRover::loop(); }
 `M5Unified` / `WiFiManager` / `FastLED` / `NTRIPClient`(lib_deps で解決)。
 ESP32(m5stack-atom = ESP32-PICO)向け。
 
-## 利用側 sketch
+## 利用側 sketch（examples/）
 
-- [ntripclient_G5-P3H](https://github.com/yasunorioi/ntripclient_G5-P3H) — P3H(COM1・コマンド非対応・USB で boot config)
-- [ntripclient-mosaic-x5](https://github.com/yasunorioi/ntripclient-mosaic-x5) — mosaic-X5(COM2・コマンド応答/基準局可)
+受信機固有の数行だけを渡す薄いラッパ。`examples/<name>/` で `pio run` するとこのライブラリを
+相対 symlink で参照してビルドする。
+
+- [`examples/mosaic-x5`](examples/mosaic-x5) — mosaic-X5(COM2・コマンド応答/基準局可)
+- [`examples/g5-p3h`](examples/g5-p3h) — G5 P3H(COM1・コマンド非対応・USB で boot config・`provision=false`)
+
+受信機セットアップ・LED 配色・Web UI・USB 設定手順などの実機ノウハウは
+[`docs/receiver-setup.md`](docs/receiver-setup.md) に集約。
+
+> 旧 standalone リポ `ntripclient-mosaic-x5` / `ntripclient_G5-P3H` はこの examples に統合。
 
 ## ライセンス
 
